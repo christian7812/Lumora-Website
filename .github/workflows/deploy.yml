@@ -30,9 +30,23 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
-          mkdir -p ~/.ssh
-          printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
+          install -m 700 -d ~/.ssh
+          KEY_FILE=~/.ssh/id_ed25519
+
+          # Accept the secret either as a raw private key or as base64 of one.
+          if printf '%s' "$VPS_SSH_KEY" | grep -q -- '-----BEGIN'; then
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          elif ! printf '%s' "$VPS_SSH_KEY" | tr -d '[:space:]' | base64 -d > "$KEY_FILE" 2>/dev/null; then
+            echo "::error::VPS_SSH_KEY is neither a private key nor valid base64"
+            exit 1
+          fi
+          chmod 600 "$KEY_FILE"
+
+          if ! ssh-keygen -y -P '' -f "$KEY_FILE" > /dev/null; then
+            echo "::error::VPS_SSH_KEY is not a valid passphrase-free private key"
+            exit 1
+          fi
+          echo "Deploy key fingerprint: $(ssh-keygen -lf "$KEY_FILE" | awk '{print $2}')"
 
           ssh-keyscan -t ed25519 "$VPS_HOST" > "$RUNNER_TEMP/known_hosts"
 
