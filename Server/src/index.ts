@@ -29,7 +29,7 @@ import { startTelegramNotificationWorker } from "./services/telegram.service.js"
 const app = express();
 const port = Number(process.env.PORT ?? 8000);
 
-const configuredOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000")
+const configuredOrigins = (process.env.CORS_ORIGINS ?? "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -37,21 +37,9 @@ const configuredOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:5173,ht
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow non-browser requests (e.g. server-to-server, mobile, curl)
       if (!origin) return callback(null, true);
-
-      const isAllowed =
-        configuredOrigins.includes(origin) ||
-        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-        origin.endsWith(".vercel.app") ||
-        origin.endsWith(".onrender.com");
-
-      if (isAllowed) {
-        return callback(null, true);
-      }
-
-      // Allow configured origins gracefully
-      return callback(null, true);
+      if (configuredOrigins.includes(origin)) return callback(null, true);
+      return callback(new Error("Origin not allowed by CORS"));
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
