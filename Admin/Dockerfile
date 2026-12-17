@@ -1,37 +1,24 @@
-# This Dockerfile uses `serve` npm package to serve the static files with node process.
-# You can find the Dockerfile for nginx in the following link:
-# https://github.com/refinedev/dockerfiles/blob/main/vite/Dockerfile.nginx
-FROM refinedev/node:18 AS base
+FROM node:24-alpine AS build
 
-FROM base as deps
+WORKDIR /app
 
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* .npmrc* ./
+COPY package.json package-lock.json ./
+COPY Server/package.json Server/package.json
+COPY Admin/package.json Admin/package.json
+COPY Client/shopping-frontend/package.json Client/shopping-frontend/package.json
 
-RUN \
-  if [ -f yarn.lock ]; then yarn --frozen-lockfile; \
-  elif [ -f package-lock.json ]; then npm ci; \
-  elif [ -f pnpm-lock.yaml ]; then yarn global add pnpm && pnpm i --frozen-lockfile; \
-  else echo "Lockfile not found." && exit 1; \
-  fi
-
-FROM base as builder
-
-ENV NODE_ENV production
-
-COPY --from=deps /app/refine/node_modules ./node_modules
+RUN npm ci
 
 COPY . .
 
-RUN npm run build
+ARG VITE_API_URL
+ENV VITE_API_URL=${VITE_API_URL}
 
-FROM base as runner
+RUN npm run build:admin
 
-ENV NODE_ENV production
+FROM nginx:alpine
 
-RUN npm install -g serve
+COPY deploy/admin-nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/Admin/dist /usr/share/nginx/html
 
-COPY --from=builder /app/refine/dist ./
-
-USER refine
-
-CMD ["serve"]
+EXPOSE 80

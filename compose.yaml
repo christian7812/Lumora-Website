@@ -1,0 +1,46 @@
+services:
+  lumora-server:
+    build:
+      context: .
+      dockerfile: Server/Dockerfile
+    container_name: lumora-server
+    restart: unless-stopped
+    env_file:
+      - Server/.env
+    environment:
+      PORT: 8000
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:8002:8000"
+    networks:
+      - lumora-network
+
+  lumora-client:
+    build:
+      context: .
+      dockerfile: Client/shopping-frontend/Dockerfile
+      args:
+        VITE_API_URL: https://lumora-server-kwev.onrender.com
+    container_name: lumora-client
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5176:80"
+    networks:
+      - lumora-network
+
+  lumora-admin:
+    build:
+      context: .
+      dockerfile: Admin/Dockerfile
+      args:
+        VITE_API_URL: https://lumora-server-kwev.onrender.com/api
+    container_name: lumora-admin
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5177:80"
+    networks:
+      - lumora-network
+
+networks:
+  lumora-network:
+    name: lumora-network
