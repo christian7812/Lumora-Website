@@ -1,0 +1,77 @@
+name: Lumora CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build project
+        run: npm run build
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          ssh-keyscan -t ed25519 "$VPS_HOST" > "$RUNNER_TEMP/known_hosts"
+
+          FINGERPRINT=$(ssh-keygen -lf "$RUNNER_TEMP/known_hosts" | awk '{print $2}')
+
+          if [ "$FINGERPRINT" != "SHA256:UmOIfdNg6nuccYr2lVIdqDirSpM2KpqLTCbuCapIDbA" ]; then
+            echo "VPS host fingerprint verification failed!"
+            exit 1
+          fi
+
+      - name: Transfer project to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            "$VPS_USER@$VPS_HOST" \
+            'mkdir -p /home/deploy/Lumora-Website'
+
+          export RSYNC_RSH="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='Server/.env' \
+            --exclude='**/node_modules/' \
+            --exclude='**/dist/' \
+            ./ "$VPS_USER@$VPS_HOST:/home/deploy/Lumora-Website/"
+
+      - name: Deploy with Docker Compose
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            "$VPS_USER@$VPS_HOST" \
+            'cd /home/deploy/Lumora-Website && docker compose build && docker compose up -d && docker compose ps'
